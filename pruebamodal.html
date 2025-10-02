@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Modal accesible (dialog + fallback)</title>
+<style>
+  :root {
+    --bg: #fff;
+    --overlay: rgba(0,0,0,0.5);
+    --radius: 12px;
+    --maxw: 520px;
+    --gap: 1rem;
+  }
+
+  body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial; margin:0; padding:2rem; background:#f6f7fb; }
+
+  /* Estilos para <dialog> (y el fallback usa las mismas clases internas) */
+  dialog, .modal-fallback {
+    border: none;
+    padding: 0;
+    border-radius: var(--radius);
+    width: min(calc(100% - 2rem), var(--maxw));
+    box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+    background: var(--bg);
+    animation: pop .18s ease-out;
+  }
+
+  @keyframes pop {
+    from { transform: translateY(-6px) scale(.995); opacity: 0; }
+    to   { transform: translateY(0) scale(1); opacity: 1; }
+  }
+
+  .dialog-inner { padding: 1.25rem; display: grid; gap: .75rem; }
+  .dialog-header { display:flex; justify-content:space-between; align-items:center; gap:.5rem; }
+  h2 { margin:0; font-size:1.125rem; }
+  .dialog-body { font-size:.98rem; color:#333; }
+
+  .dialog-actions { display:flex; justify-content:flex-end; gap:.5rem; margin-top:.5rem; }
+
+  button { cursor:pointer; padding:.5rem .75rem; border-radius:8px; border:1px solid transparent; background:#0b6ef6; color:white; font-weight:600; }
+  button.secondary { background:transparent; color:#333; border-color:#ddd; font-weight:600; }
+
+  /* Overlay para fallback (cuando no hay <dialog>) */
+  .overlay {
+    position: fixed;
+    inset: 0;
+    background: var(--overlay);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1000;
+  }
+
+  /* Ocultar por defecto */
+  dialog[open] { /* visible when open */ }
+  .hidden { display: none !important; }
+
+  /* Mejora: focus outline accesible */
+  :focus { outline: 3px solid Highlight; outline-offset: 2px; }
+</style>
+</head>
+<body>
+
+<h1>Demo: modal con &lt;dialog&gt; y fallback</h1>
+<p>Este ejemplo usa la API de <code>&lt;dialog&gt;</code> si está disponible; si no, usa un fallback accesible con overlay y ARIA.</p>
+
+<button id="openDialog">Abrir modal</button>
+
+<!-- 1) Dialog (HTML5) -->
+<dialog id="myDialog" aria-labelledby="dlgTitle" aria-describedby="dlgDesc">
+  <div class="dialog-inner">
+    <div class="dialog-header">
+      <h2 id="dlgTitle">Título del modal</h2>
+      <button id="closeDialog" aria-label="Cerrar modal">&times;</button>
+    </div>
+
+    <div id="dlgDesc" class="dialog-body">
+      <p>Contenido del modal. Aquí puedes añadir formularios, texto o lo que necesites.</p>
+    </div>
+
+    <div class="dialog-actions">
+      <button class="secondary" id="cancelBtn">Cancelar</button>
+      <button id="confirmBtn">Aceptar</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- 2) Fallback markup (estará oculto hasta que lo usemos) -->
+<div id="fallbackOverlay" class="overlay hidden" role="presentation" aria-hidden="true">
+  <div class="modal-fallback" role="dialog" aria-modal="true" aria-labelledby="dlgTitle" aria-describedby="dlgDesc">
+    <div class="dialog-inner">
+      <div class="dialog-header">
+        <h2 id="dlgTitleFallback" style="display:none">Título del modal</h2>
+        <button id="closeFallback" aria-label="Cerrar modal">&times;</button>
+      </div>
+      <div class="dialog-body">
+        <p>Contenido del modal (fallback). Mismo contenido que el dialog.</p>
+      </div>
+      <div class="dialog-actions">
+        <button class="secondary" id="cancelFallback">Cancelar</button>
+        <button id="confirmFallback">Aceptar</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  const openBtn = document.getElementById('openDialog');
+
+  const dialog = document.getElementById('myDialog');
+  const closeDialog = document.getElementById('closeDialog');
+  const cancelBtn = document.getElementById('cancelBtn');
+  const confirmBtn = document.getElementById('confirmBtn');
+
+  // Elements for fallback
+  const overlay = document.getElementById('fallbackOverlay');
+  const closeFallback = document.getElementById('closeFallback');
+  const cancelFallback = document.getElementById('cancelFallback');
+  const confirmFallback = document.getElementById('confirmFallback');
+
+  // Utility: trap focus inside a container
+  function trapFocus(container) {
+    const focusableSelector = 'a[href], area[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), iframe, [tabindex]:not([tabindex="-1"])';
+    const nodes = Array.from(container.querySelectorAll(focusableSelector)).filter(n => n.offsetParent !== null);
+    if (!nodes.length) return () => {};
+    let i = 0;
+    nodes[0].focus();
+    function keyListener(e) {
+      if (e.key === 'Tab') {
+        if (e.shiftKey) {
+          if (document.activeElement === nodes[0]) { e.preventDefault(); nodes[nodes.length - 1].focus(); }
+        } else {
+          if (document.activeElement === nodes[nodes.length - 1]) { e.preventDefault(); nodes[0].focus(); }
+        }
+      }
+    }
+    document.addEventListener('keydown', keyListener);
+    return () => document.removeEventListener('keydown', keyListener);
+  }
+
+  // Utility: set inert-like behavior for main content (simple)
+  function setMainInert(value) {
+    // This is a simple approach: hide main content from assistive tech while modal open
+    // For more complete inert support, use CSS [inert] polyfill or set aria-hidden on main landmarks.
+    document.querySelectorAll('body > *:not(.overlay):not(dialog)').forEach(el => {
+      if (value) {
+        el.setAttribute('aria-hidden', 'true');
+      } else {
+        el.removeAttribute('aria-hidden');
+      }
+    });
+  }
+
+  // Detect support for <dialog>
+  const supportsDialog = (typeof HTMLDialogElement === 'function');
+
+  if (supportsDialog) {
+    // Use <dialog> API
+    openBtn.addEventListener('click', () => {
+      dialog.showModal(); // modal dialog
+      setMainInert(true);
+      cleanupFocusTrap = trapFocus(dialog);
+    });
+
+    closeDialog.addEventListener('click', () => dialog.close());
+    cancelBtn.addEventListener('click', () => dialog.close());
+    confirmBtn.addEventListener('click', () => {
+      // ejemplo: acción de confirmar
+      console.log('Confirmado (dialog)');
+      dialog.close();
+    });
+
+    // When dialog closes, restore inert + focus
+    dialog.addEventListener('close', () => {
+      setMainInert(false);
+      if (cleanupFocusTrap) cleanupFocusTrap();
+      openBtn.focus();
+    });
+
+    // Close on ESC (modern dialog usually handles this, but aseguramos)
+    dialog.addEventListener('cancel', (e) => {
+      // 'cancel' se dispara con Esc en dialog
+      e.preventDefault(); // evitar comportamiento por defecto si quieres control
+      dialog.close();
+    });
+
+    // ensure clicking backdrop closes? showModal creates a backdrop handled by UA.
+    // Optional: listen click outside content:
+    dialog.addEventListener('click', (e) => {
+      // si el click está en el dialog pero fuera del .dialog-inner => cerrar
+      const inner = dialog.querySelector('.dialog-inner');
+      if (!inner.contains(e.target)) dialog.close();
+    });
+
+  } else {
+    // Fallback: overlay + ARIA
+    let cleanupFocusTrap = null;
+    openBtn.addEventListener('click', () => {
+      overlay.classList.remove('hidden');
+      overlay.setAttribute('aria-hidden', 'false');
+      setMainInert(true);
+      cleanupFocusTrap = trapFocus(overlay);
+    });
+
+    function closeFallbackModal() {
+      overlay.classList.add('hidden');
+      overlay.setAttribute('aria-hidden', 'true');
+      setMainInert(false);
+      if (cleanupFocusTrap) cleanupFocusTrap();
+      openBtn.focus();
+    }
+
+    closeFallback.addEventListener('click', closeFallbackModal);
+    cancelFallback.addEventListener('click', closeFallbackModal);
+    confirmFallback.addEventListener('click', () => {
+      console.log('Confirmado (fallback)');
+      closeFallbackModal();
+    });
+
+    // Cerrar al click en overlay (fuera del contenido)
+    overlay.addEventListener('mousedown', (e) => {
+      const modalBox = overlay.querySelector('.modal-fallback');
+      if (!modalBox.contains(e.target)) {
+        closeFallbackModal();
+      }
+    });
+
+    // Cerrar con Esc
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !overlay.classList.contains('hidden')) {
+        closeFallbackModal();
+      }
+    });
+  }
+
+})();
+</script>
+</body>
+</html>
